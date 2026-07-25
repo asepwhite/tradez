@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(rm -rf book)",
+      "Bash(mkdir -p book)",
+      "Bash(unzip -o -q \"/Users/akbars/Code/tradez/materials/qullamagie/Market Wizards The Next Generation.epub\" -d book)"
+    ]
+  }
+}

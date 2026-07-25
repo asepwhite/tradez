@@ -1,0 +1,23 @@
+# Research materials — large binaries, not source
+materials/**/*.mp4
+materials/**/*.epub
+scripts/downloads/
+
+# Python
+scripts/venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Cached market data — regenerable, can grow to GBs
+data/cache/
+
+# Secrets
+.env
+*.key
+
+# macOS
+.DS_Store
