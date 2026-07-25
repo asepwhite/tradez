@@ -15,6 +15,13 @@ entries, does not emit stop or target prices, and never places orders.
 | `LEARNINGS.md` | **The spec.** The methodology itself. Every `§x.y` in code and output points here |
 | `CLAUDE.md` | Instructions for Claude Code — the script/agent boundary and design rules |
 
+Plus `docs/`, for the two mechanisms whose behaviour is not obvious from either:
+
+| File | What it is |
+|---|---|
+| [`docs/cache.md`](docs/cache.md) | What `data/cache/` holds, when each tier goes stale, how to invalidate it |
+| [`docs/scoring.md`](docs/scoring.md) | Hard vs soft criteria, the weights per setup, how ranking works and what the score is not |
+
 ---
 
 ## Setup
@@ -73,6 +80,29 @@ Flags work before or after the subcommand:
 | `--limit N` | Cap the universe. For quick tests |
 | `--quiet` | Write files without printing the report |
 | `--config PATH` | Use a different `screener.yml` |
+| `--ignore-regime` | **Research only.** Run breakouts and EPs even when §1 says no new longs. `eod` and `premarket` only — see below |
+
+### `--ignore-regime`
+
+When the regime is not GREEN, `eod` and `premarket` skip the breakout and EP screens
+entirely — they do not run and return nothing, they never run. This flag runs them anyway,
+so you can see what the gate hid.
+
+It is a research tool, not a trading mode, and the output says so in three places:
+
+- The report opens with a **REGIME OVERRIDE** banner, and each gated section is headed
+  `⚠️ RESEARCH ONLY`.
+- Every breakout and EP candidate carries a flag and `metrics.regime_override: true` in the
+  JSON, so these can be excluded when measuring your own win rate (§8.3).
+- Output goes to **separate files** — `<date>-eod-research.json` and `.md`. A research run
+  never overwrites the day's real artifact.
+
+Parabolics are untouched by all of this: §1 makes them regime-agnostic, so they run in
+every regime and are never marked.
+
+```bash
+uv run tradez eod --ignore-regime     # writes data/reports/<date>-eod-research.md
+```
 
 Timings measured on a full run: **~2 minutes** cold for all 5,651 symbols (5,651 → 2,752
 after liquidity filters). A warm cache cuts repeat runs to seconds.
@@ -240,10 +270,16 @@ Yahoo has no history for. They're skipped.
 **Zero EP candidates** — usually correct (see above). Confirm with
 `uv run tradez regime`; if not GREEN, EPs are suppressed by design.
 
+**Zero breakout candidates** — check the regime first. If it is AMBER or RED the screen was
+never run, which is not the same as it finding nothing; the report says so at the top. To
+see what was suppressed, `uv run tradez eod --ignore-regime` (research only).
+
 **A stale or wrong-looking run** — clear the cache:
 ```bash
 rm -rf data/cache/bars data/cache/bars_meta.json
 ```
+Delete both together. For the fundamentals and symbol-directory tiers — neither of which
+ever expires on its own — see [`docs/cache.md`](docs/cache.md).
 
 **Rate limiting / hangs** — yfinance is unofficial and occasionally throttles. Re-run; the
 cache means you only refetch what's missing.
