@@ -190,19 +190,50 @@ def cmd_heat(args) -> int:
     return 0
 
 
+def _add_common(parser, *, suppress: bool = False) -> None:
+    """Shared flags.
+
+    Subparsers use `default=SUPPRESS` so that an absent flag does not overwrite a value
+    already parsed at the top level. Without it, `tradez --asof 2024-03-01 regime` silently
+    DROPS the date and reports today — a quietly ignored --asof is exactly how a replay run
+    produces wrong numbers while looking fine.
+    """
+    d = argparse.SUPPRESS if suppress else None
+    parser.add_argument("--config", default=d, help="path to screener.yml")
+    parser.add_argument("--asof", type=lambda s: date.fromisoformat(s), default=d,
+                        help="run as of this date (YYYY-MM-DD); makes runs replayable")
+    parser.add_argument("--limit", type=int, default=d,
+                        help="cap universe size — use for quick tests")
+    parser.add_argument("--quiet", action="store_true", default=d,
+                        help="write files without printing the report")
+
+
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="tradez", description=__doc__)
-    p.add_argument("--config", default=None)
-    p.add_argument("--asof", type=lambda s: date.fromisoformat(s), default=None)
-    p.add_argument("--limit", type=int, default=None, help="cap universe size (testing)")
-    p.add_argument("--quiet", action="store_true", help="write files, do not print report")
+    p = argparse.ArgumentParser(
+        prog="tradez",
+        description="Daily candidate screener for breakouts, episodic pivots and parabolics.",
+    )
+    # Shared flags are declared on BOTH the top-level parser and every subparser, so
+    # `tradez eod --asof X` and `tradez --asof X eod` both work. The second form alone is
+    # not what anyone types.
+    _add_common(p)
     sub = p.add_subparsers(dest="cmd", required=True)
+    helps = {
+        "eod": "5:30pm ET batch — breakouts, parabolics, after-close EPs (script only)",
+        "premarket": "7:30am ET pass — adds before-open earnings reporters",
+        "regime": "print the market regime gate (§1) and exit",
+        "heat": "portfolio heat from config/positions.yml (§8.1)",
+    }
     for name, fn in (("eod", cmd_eod), ("premarket", cmd_premarket),
                      ("regime", cmd_regime), ("heat", cmd_heat)):
-        sp = sub.add_parser(name)
+        sp = sub.add_parser(name, help=helps[name], description=helps[name])
+        _add_common(sp, suppress=True)
         sp.set_defaults(func=fn)
 
     args = p.parse_args(argv)
+    for k, v in (("config", None), ("asof", None), ("limit", None), ("quiet", False)):
+        if not hasattr(args, k):
+            setattr(args, k, v)
     return args.func(args)
 
 

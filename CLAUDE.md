@@ -3,6 +3,9 @@
 Daily candidate screener for the three Kullamägi/Stockbee setups: **breakouts**,
 **episodic pivots**, **parabolic shorts/longs**.
 
+`README.md` covers setup, commands and the daily workflow — point users there rather than
+re-explaining how to run things.
+
 **`LEARNINGS.md` at the repo root is the spec.** Every `§x.y` reference in code, config,
 commands and commit messages points there. Read the relevant section before changing a
 screen — the thresholds are not arbitrary and several of them were calibrated against the

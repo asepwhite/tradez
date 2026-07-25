@@ -1,0 +1,72 @@
+{
+ "asof": "2026-07-25",
+ "run": "eod",
+ "provider": "yfinance",
+ "regime": {
+  "state": "AMBER",
+  "index": "SPY",
+  "ma_fast": 746.47,
+  "ma_slow": 746.15,
+  "fast_rising": false,
+  "slow_rising": true,
+  "longs_allowed": false,
+  "asof": "2026-07-24",
+  "detail": "10-day above 20-day but 10-day flattening/falling \u2014 no NEW longs, no adds, come off margin (\u00a75.4)"
+ },
+ "stats": {
+  "universe": 300,
+  "screened": 157,
+  "provider": "yfinance"
+ },
+ "config_snapshot": {
+  "risk_pct": 0.005,
+  "breakout_top_pct": 2.0,
+  "ep_min_gap_pct": 0.07,
+  "parabolic_min_days": 3
+ },
+ "candidates": [
+  {
+   "ticker": "ADVB",
+   "setup": "parabolic_short",
+   "asof": "2026-07-25",
+   "score": 7.5,
+   "why": [
+    "Consecutive up days: 3 (gate 3) \u2014 day 3+ \u2014 eligible per \u00a74.1",
+    "Run gain: +198.9% (gate +50.0%) \u2014 larger-cap threshold, cap unknown",
+    "Extension above 20-day: +173.3% (gate +30.0%) \u2014 \u00a74.1 'stocks as rubber bands' \u2014 the 10/20 MA is where these bounce",
+    "Extension above 10-day: +112.5%"
+   ],
+   "flags": [
+    "Small cap: n/a \u2014 only small caps get super extended (\u00a74.1) \u2014 not met",
+    "\u00a74.7 borrow: cost and availability UNCHECKED \u2014 free data cannot see it. Verify before shorting",
+    "\u00a74.7 halts: the high-of-day stop is an INTENTION, not a guarantee. Kodak halted, partially filled, halted again \u2014 $1.5M",
+    "\u00a74.7 SSR: after a 10% break below the prior close, short sales need an uptick \u2014 this bites on adds and next-day re-entries, not the first entry",
+    "\u00a74.7 size: HALF the normal risk budget \u2014 this is 'by far the riskiest setup'"
+   ],
+   "metrics": {
+    "consecutive_up_days": 3,
+    "run_gain": 1.9889763507539095,
+    "ext_from_ma20": 1.7329013188653315,
+    "ext_from_ma10": 1.1251819006154649,
+    "is_smallcap": null
+   },
+   "key_levels": {
+    "last_close": 18.98,
+    "prior_day_high": 24.23,
+    "prior_day_low": 16.2,
+    "ma10": 8.93,
+    "ma20": 6.94,
+    "one_R_usd": 250.0,
+    "adr_20_pct": 24.76,
+    "shares_at_adr_width": 53,
+    "position_usd": 1006.0,
+    "position_pct": 1.0,
+    "capped_by": "risk",
+    "note": "assumes stop at full ADR width (widest \u00a72.3 permits) \u2014 a conservative floor; finalise at the trigger from the actual low of day",
+    "ma_note": "the 10/20-day MA is where these historically bounce (\u00a74.4) \u2014 shown as a measure of extension, not as a target price"
+   },
+   "unscored": [],
+   "agent": null
+  }
+ ]
+}
