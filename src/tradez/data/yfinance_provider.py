@@ -170,11 +170,12 @@ class YFinanceProvider:
             if df is None or df.empty:
                 break
             for sym, row in df.iterrows():
+                when = pd.Timestamp(row.get("Event Start Date"))
                 events.append(
                     EarningsEvent(
                         ticker=str(sym),
-                        when=pd.Timestamp(row.get("Event Start Date")),
-                        timing=(str(row["Timing"]) if pd.notna(row.get("Timing")) else None),
+                        when=when,
+                        timing=_timing(row.get("Timing"), when),
                         eps_estimate=_num(row.get("EPS Estimate")),
                         eps_reported=_num(row.get("Reported EPS")),
                         surprise_pct=_num(row.get("Surprise(%)")),
@@ -221,6 +222,39 @@ class YFinanceProvider:
                 )
             )
         return out
+
+
+_ET = "America/New_York"
+
+
+def _timing(raw, when: pd.Timestamp | None) -> str | None:
+    """Normalise earnings timing to BMO / AMC / None.
+
+    Yahoo's `Timing` column only carries BMO/AMC for UPCOMING earnings; once reported it
+    is replaced with "TAS"/"TNS" (time as/not supplied). That silently emptied the
+    BMO/AMC split for any historical date, which is fatal for replay.
+
+    The event timestamp does encode it reliably — 20:00 UTC is 16:00 ET (after close),
+    12:30 UTC is 08:30 ET (before open) — so derive from the clock and use the column only
+    as a cross-check.
+    """
+    val = str(raw).strip().upper() if raw is not None and pd.notna(raw) else ""
+    if val in ("BMO", "AMC"):
+        return val
+
+    if when is None or pd.isna(when):
+        return None
+    try:
+        ts = when.tz_convert(_ET) if when.tzinfo is not None else when.tz_localize("UTC").tz_convert(_ET)
+    except Exception:
+        return None
+
+    mins = ts.hour * 60 + ts.minute
+    if mins >= 16 * 60:  # 16:00 ET or later
+        return "AMC"
+    if mins <= 9 * 60 + 30:  # at or before the open
+        return "BMO"
+    return None  # genuinely intraday / unknown
 
 
 def _clip(df: pd.DataFrame, start: date, end: date) -> pd.DataFrame:

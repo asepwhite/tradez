@@ -303,4 +303,10 @@ def earnings_universe(
     if window == "both":
         return events
     want = "AMC" if window == "amc" else "BMO"
+    # Names with UNKNOWN timing are included in the EOD ("amc") window rather than
+    # dropped. Yahoo only publishes BMO/AMC for upcoming earnings, so a replay run sees
+    # unknown timing for everything; silently dropping those would empty the screen while
+    # looking like a clean result. Recall-favouring: better seen at EOD than never.
+    if window == "amc":
+        return [e for e in events if (e.timing or "").upper() in (want, "")]
     return [e for e in events if (e.timing or "").upper() == want]

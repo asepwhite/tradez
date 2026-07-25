@@ -36,28 +36,50 @@ class Position:
     stop: float
     last: float
     theme: str | None = None
+    direction: str | None = None  # "long" | "short"; inferred from setup when omitted
+
+    @property
+    def is_short(self) -> bool:
+        if self.direction:
+            return self.direction.lower() == "short"
+        return "short" in (self.setup or "").lower()
+
+    @property
+    def sign(self) -> int:
+        """+1 long, -1 short. Shorts invert every comparison below.
+
+        A short's initial stop sits ABOVE entry, so the long-only test `stop >= entry`
+        would read an untouched short stop as "at breakeven" and report zero risk on a
+        position that has plenty.
+        """
+        return -1 if self.is_short else 1
 
     @property
     def at_breakeven_or_better(self) -> bool:
-        return self.stop >= self.entry
+        return self.sign * (self.stop - self.entry) >= 0
 
     @property
     def entry_risk(self) -> float:
         """Dollars at risk if the stop hits, for positions not yet at breakeven."""
         if self.at_breakeven_or_better:
             return 0.0
-        return max(0.0, (self.entry - self.stop) * self.shares)
+        return abs(self.stop - self.entry) * self.shares
 
     @property
     def giveback(self) -> float:
         """Unrealised profit exposed between here and the trailing stop."""
         if not self.at_breakeven_or_better:
             return 0.0
-        return max(0.0, (self.last - self.stop) * self.shares)
+        return max(0.0, self.sign * (self.last - self.stop) * self.shares)
+
+    @property
+    def open_profit(self) -> float:
+        return self.sign * (self.last - self.entry) * self.shares
 
     @property
     def market_value(self) -> float:
-        return self.shares * self.last
+        """Absolute capital committed. Shorts consume exposure too (§8.1 gross)."""
+        return abs(self.shares * self.last)
 
 
 def positions_path() -> Path:
@@ -113,11 +135,12 @@ def report(cfg: dict) -> str:
             L.append(f"- {th}: ${v:,.0f} ({v / acct:.0%}){warn}")
 
     L.append("\n## Positions\n")
-    L.append("| ticker | setup | shares | entry | stop | last | entry heat | give-back |")
-    L.append("|---|---|---|---|---|---|---|---|")
+    L.append("| ticker | setup | dir | shares | entry | stop | last | open P/L | entry heat | give-back |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|")
     for p in sorted(pos, key=lambda x: -(x.entry_risk + x.giveback)):
-        L.append(f"| {p.ticker} | {p.setup} | {p.shares:,.0f} | {p.entry:.2f} | "
-                 f"{p.stop:.2f} | {p.last:.2f} | ${p.entry_risk:,.0f} | ${p.giveback:,.0f} |")
+        L.append(f"| {p.ticker} | {p.setup} | {'short' if p.is_short else 'long'} | "
+                 f"{p.shares:,.0f} | {p.entry:.2f} | {p.stop:.2f} | {p.last:.2f} | "
+                 f"${p.open_profit:,.0f} | ${p.entry_risk:,.0f} | ${p.giveback:,.0f} |")
 
     L.append("\n<sub>§5.4: *\"my big drawdowns occur after especially good runs.\"* "
              "Peak equity is a risk signal, not a safety signal.</sub>")
