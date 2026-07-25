@@ -1,0 +1,99 @@
+# Screener configuration.
+#
+# EVERY disputed threshold from LEARNINGS.md §9 lives here as data, never as an `if`
+# in code. That is deliberate: the sources disagree on several of these, and the only
+# way to resolve them is to measure expectancy in your own universe. Change values
+# here; never hardcode them in a screen.
+#
+# Section references (§x.y) point at LEARNINGS.md.
+
+account:
+  # Used only for the share estimate. See §5.1.
+  size_usd: 100000
+  risk_pct: 0.005          # §5.1 — ≤0.5% typical, 1% max. Shrink as capital grows.
+  max_position_pct: 0.20   # §5.1 — typical position 10-20% of account
+  hard_cap_pct: 0.30       # §5.1 — never more than 30% in one name overnight
+
+# §1 — the master switch. Gates breakouts and EPs; does NOT gate parabolic shorts.
+regime:
+  index: "SPY"
+  ma_fast: 10
+  ma_slow: 20
+  slope_lookback: 3        # bars used to judge "rising"
+
+universe:
+  # Liquidity floors. Deliberately loose — favouring recall (see docs/DESIGN note in
+  # CLAUDE.md). Better 40 candidates than 8; a false positive costs 90 seconds of
+  # reading, a false negative costs the tail that pays for everything.
+  min_price: 3.0
+  min_adv_usd: 5_000_000
+  min_history_days: 150
+  exclude_sectors: ["Utilities"]   # §3.3 — "I'm not going to buy a utility stock"
+
+# §2 — Breakout / momentum burst
+breakout:
+  leadership:
+    lookbacks: [21, 63, 126]       # §2.1 — 1, 3, 6 months
+    top_pct: 2.0                   # §2.1 — top 1-2% of universe
+  impulse:
+    min_gain: 0.30                 # §2.1 — 30-100%+ prior move
+    lookback_max: 63               # "sometime in the past 1-3 months"
+  consolidation:
+    # §9 conflict #1: blog says 2wk-2mo, book says 1-3wk. The ranges OVERLAP at
+    # 2-3wk — the book is a narrowing, not a reversal. Primary = the tighter one.
+    primary_days: [5, 15]
+    secondary_days: [16, 40]
+    max_range_pct: 0.25            # high-low span over the window
+    atr_contraction_max: 0.85      # ATR(5)/ATR(20) — tightening
+    volume_contraction_max: 0.90   # consolidation avg vol / impulse avg vol
+    ma_proximity_pct: 0.10         # close within X of the 10-day
+  adr_period: 20                   # §2.3 — the eligibility gate
+
+# §3 — Episodic Pivot
+ep:
+  # CALIBRATED AGAINST THE ARCHIVE, NOT COPIED FROM THE TEXT.
+  # §3.1 states "gap of 10%+" and ~10x ADV. But Bonde's own ENPH case study
+  # (2022-07-27) gapped +8.9% on ~4x ADV and then ran $216 -> $340. Gating at the
+  # stated numbers rejects the canonical example. So the GATES are loose floors and
+  # the stated ideals become SCORING criteria below — loose gate, soft score, rank
+  # rather than reject. A false positive costs 90 seconds of reading; a false
+  # negative costs the tail.
+  min_gap_pct: 0.07
+  min_volume_mult: 3.0
+  ideal_gap_pct: 0.10              # §3.1's stated number — scored, not gated
+  ideal_volume_mult: 10.0          # §3.1's "10 times average daily volume" — scored
+  # Pre-market volume is still accumulating. Never gate on raw multiple intraday:
+  # scale the threshold by elapsed pre-market time. See ep.py::scale_volume_threshold.
+  premarket_volume_scaling: true
+  neglect:
+    # §3.1 — "best if the stock has not rallied over the past 3-6 months"
+    max_return_126d: 0.30
+    max_return_63d: 0.25
+  cap_buckets:                     # §3.4 — capitalisation changes the behaviour
+    explosive_max: 2_000_000_000
+    good_max: 10_000_000_000
+    delayed_entry_min: 20_000_000_000
+  explosiveness:                   # §3.2 — Bonde's checklist, as SOFT score inputs
+    max_float_shares: 50_000_000
+    min_days_to_cover: 5.0
+    max_held_pct_institutions: 0.70
+    min_pt_raises: 3               # agent-supplied, not scriptable
+  shakeout_lookback_earnings: 4    # §3.4 — check the last 2-4 earnings reactions
+  dossier_top_n: 5                 # bound the agent's workload
+
+# §4 — Parabolic short / long
+parabolic:
+  short:
+    min_consecutive_up_days: 3     # §4.1 — NEVER day 1, rarely day 2
+    min_gain_smallcap: 2.00        # §4.1 — 300-1000%+ for small caps (2.0 = +200%, loose floor)
+    min_gain_largecap: 0.50        # §4.1 — 50-100%+ for larger caps
+    smallcap_max_cap: 2_000_000_000
+    min_ext_from_ma20: 0.30        # how stretched the rubber band is
+    risk_budget_multiplier: 0.5    # §4.7 — HALF normal size; the HOD stop is an intention
+  long:                            # §4.5 — the snapback
+    min_drop_from_peak: 0.50       # "goes down 50-60%+ in a few days"
+    peak_lookback_days: 15
+
+report:
+  max_per_setup: 40
+  candidates_dir: "data/candidates"

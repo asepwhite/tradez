@@ -1,0 +1,249 @@
+"""yfinance implementation of MarketDataProvider.
+
+Free, unofficial, rate-limited. Acceptable because the system is a shortlisting tool:
+gap % and pre-market volume feed a *ranking*, not an order, so "approximately right as
+of 07:30" is sufficient. Everything here degrades to None rather than raising — a
+missing field must show up in the report as "unscored", never as a failed test.
+"""
+
+from __future__ import annotations
+
+import warnings
+from datetime import date, timedelta
+
+import pandas as pd
+import yfinance as yf
+
+from . import cache
+from .base import EarningsEvent, Fundamentals
+
+warnings.filterwarnings("ignore", category=FutureWarning)
+
+_OHLCV = ["Open", "High", "Low", "Close", "Volume"]
+
+
+class YFinanceProvider:
+    name = "yfinance"
+
+    def __init__(self, batch_size: int = 200, use_cache: bool = True):
+        self.batch_size = batch_size
+        self.use_cache = use_cache
+
+    # ---------------------------------------------------------------- bars
+
+    def daily_bars(
+        self, tickers: list[str], start: date, end: date
+    ) -> dict[str, pd.DataFrame]:
+        """Split/dividend-adjusted daily bars.
+
+        `auto_adjust=True` is not optional. Unadjusted data manufactures phantom gaps at
+        every split — the $AMTD 1999 chart in LEARNINGS.md carries two 2:1 splits, and
+        raw bars would fire both the EP and the parabolic screen on them (§8.5).
+        """
+        out: dict[str, pd.DataFrame] = {}
+        todo: list[str] = []
+
+        for t in tickers:
+            if self.use_cache and cache.bars_fresh(t, start, end):
+                df = cache.read_bars(t)
+                if df is not None and not df.empty:
+                    out[t] = _clip(df, start, end)
+                    continue
+            todo.append(t)
+
+        for i in range(0, len(todo), self.batch_size):
+            chunk = todo[i : i + self.batch_size]
+            try:
+                raw = yf.download(
+                    chunk,
+                    start=start,
+                    end=end + timedelta(days=1),
+                    interval="1d",
+                    auto_adjust=True,
+                    progress=False,
+                    threads=True,
+                    group_by="ticker",
+                    multi_level_index=True,
+                )
+            except Exception:
+                continue
+            if raw is None or raw.empty:
+                continue
+
+            for t in chunk:
+                df = self._extract(raw, t, len(chunk))
+                if df is None or df.empty:
+                    continue
+                if self.use_cache:
+                    cache.write_bars(t, df)
+                    cache.record_coverage(t, start, end)
+                out[t] = _clip(df, start, end)
+        return out
+
+    @staticmethod
+    def _extract(raw: pd.DataFrame, ticker: str, chunk_len: int) -> pd.DataFrame | None:
+        try:
+            df = raw[ticker] if isinstance(raw.columns, pd.MultiIndex) else raw
+        except (KeyError, IndexError):
+            return None
+        if df is None or df.empty:
+            return None
+        missing = [c for c in _OHLCV if c not in df.columns]
+        if missing:
+            return None
+        df = df[_OHLCV].dropna(how="all")
+        df = df[df["Volume"].notna() & (df["Close"] > 0)]
+        return None if df.empty else df.sort_index()
+
+    # -------------------------------------------------------- fundamentals
+
+    def fundamentals(self, tickers: list[str]) -> dict[str, Fundamentals]:
+        """One .info call per ticker — SLOW (~0.5-2s each, rate limited).
+
+        This is exactly why the EOD run pre-caches it. Never call this from the morning
+        path for a large list.
+        """
+        out: dict[str, Fundamentals] = {}
+        for t in tickers:
+            out[t] = self._one_fundamental(t)
+        return out
+
+    @staticmethod
+    def _one_fundamental(t: str) -> Fundamentals:
+        f = Fundamentals(ticker=t)
+        try:
+            info = yf.Ticker(t).info or {}
+        except Exception:
+            f.unavailable = ["all — info fetch failed"]
+            return f
+
+        f.market_cap = info.get("marketCap")
+        f.float_shares = info.get("floatShares")
+        f.shares_outstanding = info.get("sharesOutstanding")
+        f.days_to_cover = info.get("shortRatio")
+        f.short_pct_float = info.get("shortPercentOfFloat")
+        f.held_pct_institutions = info.get("heldPercentInstitutions")
+        f.sector = info.get("sector")
+        f.industry = info.get("industry")
+        f.avg_volume = info.get("averageVolume")
+        f.prev_close = info.get("regularMarketPreviousClose")
+        f.premarket_price = info.get("preMarketPrice")
+        f.quote_type = info.get("quoteType")
+
+        # fund_count is genuinely unobtainable on free data. §3.2 calls low fund
+        # ownership one of the two strongest explosiveness factors, so its absence is
+        # material and must be surfaced, not silently treated as a miss.
+        f.fund_count = None
+        f.unavailable = [k for k, v in {
+            "fund_count": f.fund_count,
+            "float_shares": f.float_shares,
+            "days_to_cover": f.days_to_cover,
+            "held_pct_institutions": f.held_pct_institutions,
+        }.items() if v is None]
+        return f
+
+    # ------------------------------------------------------------ earnings
+
+    def earnings_calendar(self, start: date, end: date) -> list[EarningsEvent]:
+        """Paginated earnings calendar.
+
+        Two non-obvious details:
+          * `filter_most_active=False` is REQUIRED. The default True would exclude
+            exactly the neglected, low-volume, small-float names §3.2 wants.
+          * `limit` is capped at 100 by Yahoo, so paginate via `offset`.
+        """
+        events: list[EarningsEvent] = []
+        try:
+            cal = yf.Calendars(start=start, end=end)
+        except Exception:
+            return events
+
+        offset = 0
+        while offset < 1000:
+            try:
+                df = cal.get_earnings_calendar(
+                    filter_most_active=False, start=start, end=end,
+                    limit=100, offset=offset, force=True,
+                )
+            except Exception:
+                break
+            if df is None or df.empty:
+                break
+            for sym, row in df.iterrows():
+                events.append(
+                    EarningsEvent(
+                        ticker=str(sym),
+                        when=pd.Timestamp(row.get("Event Start Date")),
+                        timing=(str(row["Timing"]) if pd.notna(row.get("Timing")) else None),
+                        eps_estimate=_num(row.get("EPS Estimate")),
+                        eps_reported=_num(row.get("Reported EPS")),
+                        surprise_pct=_num(row.get("Surprise(%)")),
+                        market_cap=_num(row.get("Marketcap")),
+                        company=(str(row["Company"]) if pd.notna(row.get("Company")) else None),
+                    )
+                )
+            if len(df) < 100:
+                break
+            offset += 100
+
+        # Yahoo can repeat a symbol across pages; keep the first sighting.
+        seen: set[str] = set()
+        uniq = []
+        for e in events:
+            if e.ticker in seen:
+                continue
+            seen.add(e.ticker)
+            uniq.append(e)
+        return uniq
+
+    def earnings_history(self, ticker: str, limit: int = 8) -> list[EarningsEvent]:
+        try:
+            df = yf.Ticker(ticker).get_earnings_dates(limit=limit)
+        except Exception:
+            return []
+        if df is None or df.empty:
+            return []
+        out = []
+        for when, row in df.iterrows():
+            ts = pd.Timestamp(when)
+            # Earnings printed at/after 16:00 local exchange time are after-close.
+            timing = None
+            try:
+                timing = "AMC" if ts.hour >= 16 else ("BMO" if ts.hour <= 9 else None)
+            except Exception:
+                pass
+            out.append(
+                EarningsEvent(
+                    ticker=ticker, when=ts, timing=timing,
+                    eps_estimate=_num(row.get("EPS Estimate")),
+                    eps_reported=_num(row.get("Reported EPS")),
+                    surprise_pct=_num(row.get("Surprise(%)")),
+                )
+            )
+        return out
+
+
+def _clip(df: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
+    """Clip to the requested window.
+
+    Non-negotiable for replay: the cache merges fetches, so a frame cached to today can
+    extend well past an `--asof` in the past. Returning it unclipped is LOOKAHEAD — the
+    regime gate and every screen would silently compute off future bars while the run
+    looked completely normal.
+    """
+    idx = df.index
+    try:
+        naive = idx.tz_localize(None) if idx.tz is not None else idx
+    except (AttributeError, TypeError):
+        naive = idx
+    mask = (naive >= pd.Timestamp(start)) & (naive <= pd.Timestamp(end))
+    return df[mask]
+
+
+def _num(v) -> float | None:
+    try:
+        if v is None or pd.isna(v):
+            return None
+        return float(v)
+    except (TypeError, ValueError):
+        return None

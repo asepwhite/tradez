@@ -1,0 +1,11 @@
+# Hand-maintained open positions, for `tradez heat` (§8.1).
+# stop: your CURRENT stop (initial, breakeven, or trailing MA).
+# theme: tag correlated names — §8.1, five names in one theme is one trade.
+positions: []
+# - ticker: ABCD
+#   setup: breakout
+#   shares: 156
+#   entry: 52.40
+#   stop: 52.40
+#   last: 61.10
+#   theme: quantum
