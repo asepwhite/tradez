@@ -30,6 +30,23 @@ universe:
   min_history_days: 150
   exclude_sectors: ["Utilities"]   # §3.3 — "I'm not going to buy a utility stock"
 
+  # Market-cap floor, applied to ALL setups.
+  #
+  # TRADER'S DECISION, made with the counter-evidence in hand. It is NOT derived from the
+  # source material — the material argues the other way:
+  #   * APT (Alpha Pro Tech) was ~$69M pre-catalyst in Jan 2020 and ran +276%. The book
+  #     names it among "the first big winners" of his 1,000% year, traded long then short.
+  #   * §4.1: "Only small caps can get super extended and rally 500% or more in a few
+  #     days... typically these were small-cap pump-and-dump stocks."
+  #   * §3.2: lower float and lower cap are what make an EP explosive.
+  # So this floor knowingly forgoes that class of trade in exchange for a cleaner universe
+  # and fewer dilution/borrow/halt hazards. Lower it to ~50_000_000 to recover APT-class
+  # names, or set to null to disable.
+  #
+  # Names with UNKNOWN cap are FLAGGED, never rejected — rejecting on missing data is how
+  # a screen silently empties itself.
+  min_market_cap: 100_000_000
+
 # §2 — Breakout / momentum burst
 breakout:
   leadership:
