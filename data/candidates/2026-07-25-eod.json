@@ -14,8 +14,9 @@
   "detail": "10-day above 20-day but 10-day flattening/falling \u2014 no NEW longs, no adds, come off margin (\u00a75.4)"
  },
  "stats": {
-  "universe": 300,
-  "screened": 157,
+  "universe": 5651,
+  "screened": 2714,
+  "cap_floor_usd": 100000000,
   "provider": "yfinance"
  },
  "config_snapshot": {
@@ -26,44 +27,171 @@
  },
  "candidates": [
   {
-   "ticker": "ADVB",
-   "setup": "parabolic_short",
+   "ticker": "JLHL",
+   "setup": "parabolic_long",
    "asof": "2026-07-25",
-   "score": 7.5,
+   "score": 10.0,
    "why": [
-    "Consecutive up days: 3 (gate 3) \u2014 day 3+ \u2014 eligible per \u00a74.1",
-    "Run gain: +198.9% (gate +50.0%) \u2014 larger-cap threshold, cap unknown",
-    "Extension above 20-day: +173.3% (gate +30.0%) \u2014 \u00a74.1 'stocks as rubber bands' \u2014 the 10/20 MA is where these bounce",
-    "Extension above 10-day: +112.5%"
+    "Drop from recent peak: -65.9% (gate -50.0%) \u2014 peak was 10 bars ago",
+    "Speed of the break: 10 \u2014 'in a few days' \u2014 a slow bleed is not this setup",
+    "Was it parabolic first: +283.3% (gate +100.0%) \u2014 the premise is a successful parabolic short"
    ],
    "flags": [
-    "Small cap: n/a \u2014 only small caps get super extended (\u00a74.1) \u2014 not met",
-    "\u00a74.7 borrow: cost and availability UNCHECKED \u2014 free data cannot see it. Verify before shorting",
-    "\u00a74.7 halts: the high-of-day stop is an INTENTION, not a guarantee. Kodak halted, partially filled, halted again \u2014 $1.5M",
-    "\u00a74.7 SSR: after a 10% break below the prior close, short sales need an uptick \u2014 this bites on adds and next-day re-entries, not the first entry",
-    "\u00a74.7 size: HALF the normal risk budget \u2014 this is 'by far the riskiest setup'"
+    "\u00a74.5 these can bounce 50-100% in a few days, but the setup is 'not very common' \u2014 expect few and treat marginal ones as noise"
    ],
    "metrics": {
-    "consecutive_up_days": 3,
-    "run_gain": 1.9889763507539095,
-    "ext_from_ma20": 1.7329013188653315,
-    "ext_from_ma10": 1.1251819006154649,
-    "is_smallcap": null
+    "drop_from_peak": -0.6590016853773325,
+    "bars_since_peak": 10,
+    "prior_parabolic_gain": 2.8333332554187636,
+    "market_cap": 130407680.92359924
    },
    "key_levels": {
-    "last_close": 18.98,
-    "prior_day_high": 24.23,
-    "prior_day_low": 16.2,
-    "ma10": 8.93,
-    "ma20": 6.94,
-    "one_R_usd": 250.0,
-    "adr_20_pct": 24.76,
-    "shares_at_adr_width": 53,
-    "position_usd": 1006.0,
-    "position_pct": 1.0,
+    "last_close": 6.08,
+    "prior_day_high": 6.45,
+    "one_R_usd": 500.0,
+    "adr_20_pct": 57.98,
+    "shares_at_adr_width": 141,
+    "position_usd": 857.0,
+    "position_pct": 0.9,
     "capped_by": "risk",
     "note": "assumes stop at full ADR width (widest \u00a72.3 permits) \u2014 a conservative floor; finalise at the trigger from the actual low of day",
-    "ma_note": "the 10/20-day MA is where these historically bounce (\u00a74.4) \u2014 shown as a measure of extension, not as a target price"
+    "market_cap_usd": 130407681
+   },
+   "unscored": [],
+   "agent": null
+  },
+  {
+   "ticker": "FAC",
+   "setup": "parabolic_long",
+   "asof": "2026-07-25",
+   "score": 5.0,
+   "why": [
+    "Drop from recent peak: -51.9% (gate -50.0%) \u2014 peak was 14 bars ago",
+    "Speed of the break: 14 \u2014 'in a few days' \u2014 a slow bleed is not this setup"
+   ],
+   "flags": [
+    "Was it parabolic first: +6.1% (gate +100.0%) \u2014 the premise is a successful parabolic short \u2014 BELOW GATE",
+    "\u00a74.5 these can bounce 50-100% in a few days, but the setup is 'not very common' \u2014 expect few and treat marginal ones as noise"
+   ],
+   "metrics": {
+    "drop_from_peak": -0.5186057236272434,
+    "bars_since_peak": 14,
+    "prior_parabolic_gain": 0.061375654541008684,
+    "market_cap": 546888796.2391448
+   },
+   "key_levels": {
+    "last_close": 5.11,
+    "prior_day_high": 5.65,
+    "one_R_usd": 500.0,
+    "adr_20_pct": 19.2,
+    "shares_at_adr_width": 509,
+    "position_usd": 2601.0,
+    "position_pct": 2.6,
+    "capped_by": "risk",
+    "note": "assumes stop at full ADR width (widest \u00a72.3 permits) \u2014 a conservative floor; finalise at the trigger from the actual low of day",
+    "market_cap_usd": 546888796
+   },
+   "unscored": [],
+   "agent": null
+  },
+  {
+   "ticker": "GFUZ",
+   "setup": "parabolic_long",
+   "asof": "2026-07-25",
+   "score": 5.0,
+   "why": [
+    "Drop from recent peak: -54.7% (gate -50.0%) \u2014 peak was 9 bars ago",
+    "Speed of the break: 9 \u2014 'in a few days' \u2014 a slow bleed is not this setup"
+   ],
+   "flags": [
+    "Was it parabolic first: +49.7% (gate +100.0%) \u2014 the premise is a successful parabolic short \u2014 BELOW GATE",
+    "\u00a74.5 these can bounce 50-100% in a few days, but the setup is 'not very common' \u2014 expect few and treat marginal ones as noise"
+   ],
+   "metrics": {
+    "drop_from_peak": -0.5468013571587931,
+    "bars_since_peak": 9,
+    "prior_parabolic_gain": 0.4965986588743905,
+    "market_cap": 543266060.7396698
+   },
+   "key_levels": {
+    "last_close": 6.73,
+    "prior_day_high": 7.08,
+    "one_R_usd": 500.0,
+    "adr_20_pct": 16.53,
+    "shares_at_adr_width": 449,
+    "position_usd": 3022.0,
+    "position_pct": 3.0,
+    "capped_by": "risk",
+    "note": "assumes stop at full ADR width (widest \u00a72.3 permits) \u2014 a conservative floor; finalise at the trigger from the actual low of day",
+    "market_cap_usd": 543266061
+   },
+   "unscored": [],
+   "agent": null
+  },
+  {
+   "ticker": "WLFC",
+   "setup": "parabolic_long",
+   "asof": "2026-07-25",
+   "score": 5.0,
+   "why": [
+    "Drop from recent peak: -71.8% (gate -50.0%) \u2014 peak was 13 bars ago",
+    "Speed of the break: 13 \u2014 'in a few days' \u2014 a slow bleed is not this setup"
+   ],
+   "flags": [
+    "Was it parabolic first: +40.9% (gate +100.0%) \u2014 the premise is a successful parabolic short \u2014 BELOW GATE",
+    "\u00a74.5 these can bounce 50-100% in a few days, but the setup is 'not very common' \u2014 expect few and treat marginal ones as noise"
+   ],
+   "metrics": {
+    "drop_from_peak": -0.7177254336111045,
+    "bars_since_peak": 13,
+    "prior_parabolic_gain": 0.40908029720673444,
+    "market_cap": 1650284577.3365479
+   },
+   "key_levels": {
+    "last_close": 69.05,
+    "prior_day_high": 69.84,
+    "one_R_usd": 500.0,
+    "adr_20_pct": 4.62,
+    "shares_at_adr_width": 156,
+    "position_usd": 10772.0,
+    "position_pct": 10.8,
+    "capped_by": "risk",
+    "note": "assumes stop at full ADR width (widest \u00a72.3 permits) \u2014 a conservative floor; finalise at the trigger from the actual low of day",
+    "market_cap_usd": 1650284577
+   },
+   "unscored": [],
+   "agent": null
+  },
+  {
+   "ticker": "ZSQR",
+   "setup": "parabolic_long",
+   "asof": "2026-07-25",
+   "score": 5.0,
+   "why": [
+    "Drop from recent peak: -54.5% (gate -50.0%) \u2014 peak was 14 bars ago",
+    "Speed of the break: 14 \u2014 'in a few days' \u2014 a slow bleed is not this setup"
+   ],
+   "flags": [
+    "Was it parabolic first: +12.9% (gate +100.0%) \u2014 the premise is a successful parabolic short \u2014 BELOW GATE",
+    "\u00a74.5 these can bounce 50-100% in a few days, but the setup is 'not very common' \u2014 expect few and treat marginal ones as noise"
+   ],
+   "metrics": {
+    "drop_from_peak": -0.5447857992244495,
+    "bars_since_peak": 14,
+    "prior_parabolic_gain": 0.12926421853683312,
+    "market_cap": 277382424.8099232
+   },
+   "key_levels": {
+    "last_close": 5.26,
+    "prior_day_high": 5.33,
+    "one_R_usd": 500.0,
+    "adr_20_pct": 19.21,
+    "shares_at_adr_width": 494,
+    "position_usd": 2598.0,
+    "position_pct": 2.6,
+    "capped_by": "risk",
+    "note": "assumes stop at full ADR width (widest \u00a72.3 permits) \u2014 a conservative floor; finalise at the trigger from the actual low of day",
+    "market_cap_usd": 277382425
    },
    "unscored": [],
    "agent": null
