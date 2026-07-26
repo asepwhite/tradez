@@ -8,7 +8,7 @@ you can see exactly what the screener thought it saw.
 from __future__ import annotations
 
 from .candidates import Candidate
-from .regime import Regime
+from .regime import GATED_SETUPS, Regime
 
 _TITLES = {
     "breakout": "Breakouts (§2)",
@@ -34,17 +34,35 @@ def render(
     groups: dict[str, list[Candidate]],
     cfg: dict,
     stats: dict | None = None,
+    regime_override: bool = False,
 ) -> str:
     L: list[str] = []
     L.append(f"# Candidates — {asof} ({run_label})\n")
     L.append(f"## {regime.banner()}\n")
 
-    if not regime.longs_allowed:
+    if regime_override:
+        L.append(
+            "> # ⚠️ REGIME OVERRIDE — `--ignore-regime`\n"
+            f"> **The long setups below are RESEARCH OUTPUT, not recommendations.** The §1 "
+            f"gate is {regime.state} and says do not initiate longs. They are shown because "
+            "the override asked to see what the gate was hiding.\n"
+            "> \n"
+            "> §1: *\"If you buy episodic pivots or breakouts in a downtrending market, you "
+            "will be stopped repeatedly, and it will destroy your account.\"* Doing it anyway "
+            "for nine months is what cost ~$60M (§5.4).\n"
+            "> \n"
+            "> Every long candidate here carries `regime_override: true` in the JSON, so it "
+            "can be excluded when measuring your own win rate (§8.3). Parabolics are "
+            "unmarked — they are regime-agnostic and would have run regardless.\n"
+        )
+    elif not regime.longs_allowed:
         L.append(
             "> **Long setups are suppressed.** §1: *\"If you buy episodic pivots or "
             "breakouts in a downtrending market, you will be stopped repeatedly, and it "
             "will destroy your account.\"* Parabolic shorts are unaffected — they are "
             "regime-agnostic.\n"
+            "> \n"
+            "> To see what was suppressed, for research only: `--ignore-regime`.\n"
         )
 
     if stats:
@@ -66,7 +84,8 @@ def render(
             continue
         cap = cfg["report"]["max_per_setup"]
         shown = cands[:cap]
-        L.append(f"\n---\n\n## {title} — {len(cands)} candidate(s)\n")
+        mark = " — ⚠️ RESEARCH ONLY" if regime_override and setup in GATED_SETUPS else ""
+        L.append(f"\n---\n\n## {title} — {len(cands)} candidate(s){mark}\n")
         if len(cands) > cap:
             L.append(f"<sub>showing top {cap} by score; all {len(cands)} are in the JSON log</sub>\n")
         for c in shown:

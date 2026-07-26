@@ -19,6 +19,12 @@ import pandas as pd
 
 from .indicators import sma
 
+#: The setups this gate covers. Parabolics are absent deliberately — §1 makes them
+#: regime-agnostic ("it doesn't matter what kind of market you are in; you just focus on
+#: the stock"), which is what gives the bear market a setup too. Both the runner and the
+#: renderer read this, so the two can never disagree about what an override applies to.
+GATED_SETUPS = ("breakout", "ep")
+
 
 @dataclass
 class Regime:

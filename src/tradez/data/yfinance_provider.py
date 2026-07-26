@@ -142,6 +142,25 @@ class YFinanceProvider:
         }.items() if v is None]
         return f
 
+    def market_caps(self, tickers: list[str]) -> dict[str, float | None]:
+        """Bulk market cap via `fast_info` — much lighter than the full `.info` payload.
+
+        ~180ms/symbol, so roughly 5-8 minutes for a 2,700-name screened universe. That is
+        why the caller caches it in the slow tier: caps barely move day to day, so only
+        genuinely new names cost anything on subsequent runs.
+
+        Returns None for anything unavailable. The caller must FLAG that, not reject it.
+        """
+        out: dict[str, float | None] = {}
+        for t in tickers:
+            try:
+                fi = yf.Ticker(t).fast_info
+                mc = fi.get("marketCap")
+                out[t] = float(mc) if mc else None
+            except Exception:
+                out[t] = None
+        return out
+
     # ------------------------------------------------------------ earnings
 
     def earnings_calendar(self, start: date, end: date) -> list[EarningsEvent]:

@@ -4,7 +4,9 @@ Daily candidate screener for the three Kullamägi/Stockbee setups: **breakouts**
 **episodic pivots**, **parabolic shorts/longs**.
 
 `README.md` covers setup, commands and the daily workflow — point users there rather than
-re-explaining how to run things.
+re-explaining how to run things. `docs/cache.md` and `docs/scoring.md` cover the two
+mechanisms that are easy to get wrong from reading the code alone: cache staleness per tier,
+and the hard/soft criteria split behind every score.
 
 **`LEARNINGS.md` at the repo root is the spec.** Every `§x.y` reference in code, config,
 commands and commit messages points there. Read the relevant section before changing a

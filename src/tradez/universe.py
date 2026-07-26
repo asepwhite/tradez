@@ -84,18 +84,32 @@ def base_universe(force: bool = False, include_etf: bool = False) -> list[str]:
 
 
 def apply_liquidity_filters(
-    bars: dict[str, pd.DataFrame], cfg: dict
-) -> tuple[dict[str, pd.DataFrame], dict[str, int]]:
-    """Drop names that are too illiquid, too cheap, or too short on history.
+    bars: dict[str, pd.DataFrame],
+    cfg: dict,
+    caps: dict[str, float | None] | None = None,
+) -> tuple[dict[str, pd.DataFrame], dict[str, int], set[str]]:
+    """Drop names that are too illiquid, too cheap, too short on history, or too small.
 
     Deliberately loose (§ recall-favouring design rule) — this is about excluding names
     where your own order would move the tape, not about picking winners.
+
+    Note on ordering: dollar volume is the filter that does the real work, because it is
+    DYNAMIC. A $50M company trading $200M/day is perfectly tradeable; a $500M company
+    trading $2M/day is not. Market cap is a static proxy for tradeability, so it is applied
+    last and only as a hazard filter (dilution shelves, borrow, halts).
+
+    Returns (kept, rejection counts, tickers whose cap was unknown). Unknown caps are
+    KEPT and reported — rejecting on missing data is how a screen silently empties itself.
     """
     from .indicators import dollar_volume
 
     u = cfg["universe"]
+    floor = u.get("min_market_cap")
+    caps = caps or {}
+
     kept: dict[str, pd.DataFrame] = {}
-    rejected = {"short_history": 0, "low_price": 0, "low_adv": 0}
+    rejected = {"short_history": 0, "low_price": 0, "low_adv": 0, "below_cap_floor": 0}
+    cap_unknown: set[str] = set()
 
     for t, df in bars.items():
         if df is None or len(df) < u["min_history_days"]:
@@ -108,5 +122,14 @@ def apply_liquidity_filters(
         if dv is None or dv < u["min_adv_usd"]:
             rejected["low_adv"] += 1
             continue
+
+        if floor:
+            mc = caps.get(t)
+            if mc is None:
+                cap_unknown.add(t)
+            elif mc < floor:
+                rejected["below_cap_floor"] += 1
+                continue
+
         kept[t] = df
-    return kept, rejected
+    return kept, rejected, cap_unknown
