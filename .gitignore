@@ -18,6 +18,7 @@ data/cache/
 # Reports are derived from data/candidates/ and can be re-rendered
 data/reports/
 data/logs/
+data/candidates/
 
 # data/candidates/ IS TRACKED ON PURPOSE. It is the research asset: metrics for every
 # candidate including the ones never traded, which is what later yields factor lift and
