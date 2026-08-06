@@ -78,18 +78,45 @@ def _read_meta() -> dict:
         return {}
 
 
-def record_coverage(ticker: str, start: date, end: date) -> None:
-    """Record the date range actually REQUESTED for a ticker.
+def record_coverage(
+    ticker: str,
+    start: date,
+    end: date,
+    actual_end: date | None = None,
+    expected_end: date | None = None,
+) -> None:
+    """Record what a fetch actually delivered — NOT simply what it asked for.
 
-    Necessary because the cached frame's own index cannot distinguish "no bars exist for
-    that day" (holiday) from "that day was never fetched". Without this, a replay run with
-    a later --asof silently receives an earlier, narrower frame — which would corrupt
-    every backtest while looking like it worked.
+    The requested range is still the right thing to store in the normal case, because the
+    cached frame's own index cannot distinguish "no bars exist for that day" (a weekend,
+    a holiday, or an `end` that falls before today's close) from "that day was never
+    fetched". Both look like a missing row, and treating the second as the first is how a
+    replay run with a later --asof silently receives a narrower frame.
+
+    But storing the request UNCONDITIONALLY is how TRAD-1 happened. A throttled fetch that
+    came back two sessions short was recorded as full coverage through the requested date;
+    `bars_fresh` then reported a hit for twelve hours and every screen scored stale bars
+    while the report displayed today's date. 5,199 of 5,651 tickers were in that state.
+
+    So the request is only trusted when the fetch reached `expected_end` — the last
+    session that genuinely should have data (see `tradez.sessions`). Short of that, record
+    what actually arrived, which forces a refetch instead of laundering a failed fetch
+    into a cache hit.
+
+    `actual_end=None` keeps the old behaviour for callers that cannot know it.
     """
     meta = _read_meta()
     cur = meta.get(ticker) or {}
     prev_s, prev_e = cur.get("start"), cur.get("end")
-    s, e = start.isoformat(), end.isoformat()
+
+    claim_end = end
+    if actual_end is not None and expected_end is not None and actual_end < expected_end:
+        # Short fetch. Claim only what arrived — never past the last bar we hold.
+        claim_end = min(end, actual_end)
+    elif actual_end is not None and expected_end is None:
+        claim_end = min(end, actual_end)
+
+    s, e = start.isoformat(), claim_end.isoformat()
 
     if prev_s and prev_e:
         # Only union when the ranges actually touch. Unioning DISJOINT ranges would

@@ -97,6 +97,17 @@ ep:
     min_pt_raises: 3               # agent-supplied, not scriptable
   shakeout_lookback_earnings: 4    # §3.4 — check the last 2-4 earnings reactions
   dossier_top_n: 5                 # bound the agent's workload
+  # How many reporters one window may screen. This lived as a bare `120` default in
+  # cli.py — invisible, and a threshold in code rather than in data, against the rule at
+  # the top of this file. On 2026-08-04 the after-close window held 342 names, so 222
+  # were dropped in Yahoo's pagination order with nothing logged. PLTR survived at
+  # position 50 by luck alone.
+  #
+  # Truncation here is pure recall loss (design rule 2) — there is no way to know which
+  # name will gap before fetching its bars, so the only real defence is a cap high enough
+  # never to bind. 500 clears the busiest days of earnings season. Overflow is ordered by
+  # EPS surprise, a genuine §3.2 signal, and logged loudly.
+  max_candidates: 500
 
 # §4 — Parabolic short / long
 parabolic:

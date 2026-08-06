@@ -66,8 +66,8 @@ uv run tradez premarket    # 7:30am ET pass
 uv run tradez regime       # just the master switch
 uv run tradez heat         # portfolio heat (§8.1)
 
-uv run pytest              # 29 offline tests
-uv run pytest -m archive   # 16 network tests against the LEARNINGS.md chart examples
+uv run pytest              # 125 offline tests
+uv run pytest -m archive   # 19 network tests against the LEARNINGS.md chart examples
 ```
 
 Slash commands: `/screen`, `/ep-dossier`, `/heat`, `/journal`. Skill: `ep-research`.
@@ -84,9 +84,25 @@ automatically instead of silently shifting both runs by an hour twice a year.
 | Pre-market | 7:30am | 18:30 | Yes |
 
 Two of the three setups need no pre-market data at all — breakout consolidations and
-parabolic day-counts come off settled daily bars — and after-close earnings are known the
-previous evening. So most of each day's candidates already exist in the EOD report, read
-at leisure. The 7:30am run only *adds* before-open reporters.
+parabolic day-counts come off settled daily bars. So the breakouts and parabolics in each
+morning's report already exist from the night before, and can be read at leisure.
+
+**EPs are the exception, and the distinction is the one this system got wrong for two
+days.** An after-close catalyst is *known* the previous evening, but it has not *gapped*
+yet — and the gap is a hard criterion. Known and measurable are not the same thing:
+
+| Run | EP window | Why |
+|---|---|---|
+| `eod` | reporters going into tonight's close | Dossier queue. Gap and volume are **unscored**, not failed. Ranked on what is knowable tonight: neglect, cap, float, short interest, institutional ownership |
+| `premarket` | **previous session's after-close reporters** + this morning's before-open reporters | The first and only moment the gap exists and the trade is still available |
+
+The pre-market run owns the gap. It reads it from live pre-market prints, or from the
+settled daily bar when replaying a past date — labelled `basis` either way, because a
+replay sees a full session's volume that a live 07:30 run could not have.
+
+Screening only before-open names in the morning is what missed PLTR: reported AMC
+2026-08-03, gapped +15.5% into a +29% day on 2026-08-04, absent from that morning's list
+(TRAD-1).
 
 ## Known limitations (free data)
 
@@ -96,6 +112,7 @@ at leisure. The 7:30am run only *adds* before-open reporters.
 | No fund count | A §3.2 explosiveness factor is unscorable; reported as unscored |
 | Short interest published twice monthly | Days-to-cover up to 2 weeks stale — a soft prior, never a gate |
 | No same-day PT-raise counts | The agent fetches these from news |
+| **No live pre-market volume** | Prices stream in real time; every 1-minute bar reports `Volume: 0` until the session closes, and no `preMarketVolume` field exists. So a live 07:30 run reports `volume_mult` as **unscored** and gates on the gap alone — §3.1's ~10x ADV, the strongest single confirmation, has to be checked on your broker. Never let this become a hard gate: it would empty the live screen while looking like an ordinary quiet morning |
 | Ticker history rewritten on SPAC mergers | e.g. $LAZR has no pre-2021 data (was Gores Metropoulos) |
 
 Swapping providers means writing one class against the `MarketDataProvider` protocol in
@@ -108,6 +125,17 @@ Swapping providers means writing one class against the `MarketDataProvider` prot
   remove `_clip`. A regression test covers it.
 - **Cache coverage.** Cache hits require a recorded date range that actually spans the
   request, and writes merge rather than overwrite. Both were bugs; both are tested.
+- **Coverage must record what ARRIVED, not what was asked for.** Recording the request
+  unconditionally let a throttled fetch be filed as full coverage; `bars_fresh` then
+  returned a hit for twelve hours and every screen scored stale bars under today's date.
+  5,199 of 5,651 tickers were in that state and the only visible tell was `regime.asof`
+  in the JSON. `record_coverage` now trusts the request only when the fetch reached the
+  last real session, and every run aborts rather than screening a universe whose bars
+  cannot reach it (TRAD-1).
+- **The session calendar comes from the index frame, uncached.** `asof - 1 day` is wrong
+  every Monday and after every holiday. `sessions.py` reads the real sessions off SPY's
+  own bars — and that fetch must bypass the cache, or the calendar inherits exactly the
+  staleness it exists to detect.
 - **`filter_most_active=True`** is yfinance's default on the earnings calendar and would
   exclude exactly the neglected low-volume names §3.2 wants. Always pass `False`.
 - **`auto_adjust=True`** is not optional. Unadjusted bars manufacture phantom gaps at

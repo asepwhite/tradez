@@ -213,3 +213,71 @@ def test_ep_neglect_filter_rejects_an_already_run_stock(provider):
     )
     c = ep.screen_one("NVDA", df, None, None, [], CFG, "2024-02-22")
     assert c is None, "NVDA Feb-2024 should be rejected by the neglect gate, not emitted"
+
+
+# ------------------------------------------------------- TRAD-1: the missed EP
+# The one case in this file that came from a live miss rather than the source material.
+#
+# PLTR reported AMC on 2026-08-03 and opened 2026-08-04 at 145.15 against a 125.65 close:
+# +15.5% on 4.3x ADV, closing +29.45%. The pre-market run that morning returned nothing.
+# Three separate causes, each of which this pins:
+#   * the morning window screened only that day's BMO reporters, so an after-close name
+#     was structurally invisible on the one morning its gap existed;
+#   * `earnings_universe` ignored `asof` entirely, so no window was date-filtered at all;
+#   * the bar cache claimed coverage it did not have and served 2026-07-31 bars.
+
+PLTR_EP_DAY = date(2026, 8, 4)
+PLTR_REPORTED = date(2026, 8, 3)
+
+
+def test_pltr_the_missed_ep_scores_on_the_gap_day(provider):
+    """The screen itself was never the problem — prove it, so a future refactor cannot
+    quietly move the thresholds past this case."""
+    df = bars_upto(provider, "PLTR", PLTR_EP_DAY)
+    c = ep.screen_one("PLTR", df, None, None, [], CFG, PLTR_EP_DAY.isoformat())
+
+    assert c is not None, "PLTR 2026-08-04 must pass the hard gates — it is the TRAD-1 case"
+    assert c.metrics["gap_pct"] > 0.15, f"gap was {c.metrics['gap_pct']:.1%}"
+    assert c.metrics["volume_mult"] > 3.0, f"volume was {c.metrics['volume_mult']:.1f}x"
+    # Neglect is what makes it an EP rather than "any earnings gap": PLTR had gone
+    # sideways-to-down for six months into the print.
+    assert c.metrics["neglect_ret_126d"] <= CFG["ep"]["neglect"]["max_return_126d"]
+
+
+def test_pltr_is_in_the_premarket_window_on_the_gap_morning(provider):
+    """The actual bug. An AMC reporter's gap opens the NEXT morning, and that morning's
+    window has to contain it."""
+    events = provider.earnings_calendar(PLTR_REPORTED, PLTR_EP_DAY + timedelta(days=1))
+    pltr = [e for e in events if e.ticker == "PLTR"]
+    assert pltr, "PLTR missing from the earnings calendar entirely"
+    assert ep.event_session(pltr[0]) == PLTR_REPORTED
+    assert pltr[0].timing == "AMC"
+
+    morning = ep.earnings_universe(
+        events, PLTR_EP_DAY, window="premarket", prev_session=PLTR_REPORTED
+    )
+    assert "PLTR" in {e.ticker for e in morning}, (
+        "PLTR must be screened on 2026-08-04 pre-market — this is TRAD-1"
+    )
+
+    # ...and it must NOT be in that evening's pending queue, which is for names that have
+    # not reported yet.
+    pending = ep.earnings_universe(events, PLTR_EP_DAY, window="pending")
+    assert "PLTR" not in {e.ticker for e in pending}
+
+
+def test_pltr_is_in_the_pending_queue_the_night_it_reports(provider):
+    """The evening before: no gap exists, so it is a dossier target, not a candidate."""
+    events = provider.earnings_calendar(PLTR_REPORTED, PLTR_REPORTED + timedelta(days=1))
+    pending = ep.earnings_universe(events, PLTR_REPORTED, window="pending")
+    assert "PLTR" in {e.ticker for e in pending}
+
+    df = bars_upto(provider, "PLTR", PLTR_REPORTED)
+    c = ep.screen_one("PLTR", df, None, None, [], CFG, PLTR_REPORTED.isoformat(),
+                      require_gap=False, setup="ep_pending")
+    assert c is not None, "a pending name must survive — the gap gate cannot apply yet"
+    assert c.metrics["gap_pct"] is None
+    assert any("gap_pct" in u for u in c.unscored), "the gap must be UNSCORED, not failed"
+    assert "shares_at_adr_width" not in c.key_levels, (
+        "no share estimate before the gap — it would be wrong by the size of the gap"
+    )

@@ -59,10 +59,25 @@ class MarketDataProvider(Protocol):
     name: str
 
     def daily_bars(
-        self, tickers: list[str], start: date, end: date
+        self,
+        tickers: list[str],
+        start: date,
+        end: date,
+        refresh: bool = False,
+        expected_end: date | None = None,
     ) -> dict[str, pd.DataFrame]: ...
 
     def fundamentals(self, tickers: list[str]) -> dict[str, Fundamentals]: ...
+
+    def premarket_quotes(self, tickers: list[str]) -> dict[str, dict]:
+        """`{ticker: {"price": float, "volume": float, "session": date}}`.
+
+        Raw observations only — the gap and volume multiple are computed by the screen,
+        which is the half that has the previous close and the ADV. A provider that cannot
+        see pre-market at all may return `{}`; the EP path then falls back to the settled
+        daily bar and labels the candidate accordingly.
+        """
+        ...
 
     def market_caps(self, tickers: list[str]) -> dict[str, float | None]: ...
 

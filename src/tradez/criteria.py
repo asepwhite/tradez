@@ -53,6 +53,11 @@ class Criterion:
     hard: bool = False
     weight: float = 1.0
     detail: str = ""  # optional extra context appended in parentheses
+    #: The criterion could not be evaluated at all — the input does not exist yet, as
+    #: opposed to existing and falling short. "BELOW GATE" on a gap that has not had the
+    #: chance to happen is a lie about what the screen saw, and design rule 5 is explicit:
+    #: a missing field is "unscored", never a failed test.
+    not_applicable: bool = False
 
     def describe(self) -> str:
         parts = [f"{self.label}: {_fmt(self.value, self.unit)}"]
@@ -63,6 +68,9 @@ class Criterion:
         return " ".join(parts)
 
     def describe_failure(self) -> str:
+        if self.not_applicable:
+            tail = f" — {self.detail}" if self.detail else ""
+            return f"{self.label}: NOT YET EVALUABLE{tail}"
         base = self.describe()
         return f"{base} — BELOW GATE" if self.threshold is not None else f"{base} — not met"
 
