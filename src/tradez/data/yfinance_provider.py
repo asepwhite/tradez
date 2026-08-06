@@ -21,6 +21,9 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 
 _OHLCV = ["Open", "High", "Low", "Close", "Volume"]
 
+#: 09:30 ET as minutes past midnight — the boundary between pre-market and the session.
+_REGULAR_OPEN_MINUTES = 9 * 60 + 30
+
 
 class YFinanceProvider:
     name = "yfinance"
@@ -32,19 +35,29 @@ class YFinanceProvider:
     # ---------------------------------------------------------------- bars
 
     def daily_bars(
-        self, tickers: list[str], start: date, end: date
+        self,
+        tickers: list[str],
+        start: date,
+        end: date,
+        refresh: bool = False,
+        expected_end: date | None = None,
     ) -> dict[str, pd.DataFrame]:
         """Split/dividend-adjusted daily bars.
 
         `auto_adjust=True` is not optional. Unadjusted data manufactures phantom gaps at
         every split — the $AMTD 1999 chart in LEARNINGS.md carries two 2:1 splits, and
         raw bars would fire both the EP and the parabolic screen on them (§8.5).
+
+        `expected_end` is the last session that should have settled data. It is passed
+        through to `record_coverage` so a short fetch cannot be recorded as full coverage
+        (TRAD-1). `refresh=True` bypasses the cache read entirely — the escape hatch for
+        a cache that is already poisoned.
         """
         out: dict[str, pd.DataFrame] = {}
         todo: list[str] = []
 
         for t in tickers:
-            if self.use_cache and cache.bars_fresh(t, start, end):
+            if not refresh and self.use_cache and cache.bars_fresh(t, start, end):
                 df = cache.read_bars(t)
                 if df is not None and not df.empty:
                     out[t] = _clip(df, start, end)
@@ -76,7 +89,9 @@ class YFinanceProvider:
                     continue
                 if self.use_cache:
                     cache.write_bars(t, df)
-                    cache.record_coverage(t, start, end)
+                    cache.record_coverage(
+                        t, start, end, actual_end=_last_date(df), expected_end=expected_end
+                    )
                 out[t] = _clip(df, start, end)
         return out
 
@@ -141,6 +156,50 @@ class YFinanceProvider:
             "held_pct_institutions": f.held_pct_institutions,
         }.items() if v is None]
         return f
+
+    def premarket_quotes(self, tickers: list[str]) -> dict[str, dict]:
+        """Last pre-market trade and cumulative pre-market volume, per ticker.
+
+        The EP screen's whole subject is a gap that has not opened yet. Before 09:30 there
+        is no daily bar to read it from, so without this the 07:30 run has literally no
+        way to compute today's gap — it was silently reading YESTERDAY's daily bar
+        instead (TRAD-1).
+
+        Returns raw observations only — `{"price", "volume", "session"}`. Turning them
+        into a gap and a volume multiple needs the previous close and the ADV, both of
+        which come from bars, so that arithmetic lives in `ep.quotes_from_premarket`
+        rather than here. Providers report; screens compute.
+
+        Missing/unavailable ticker → absent from the result, never a zero.
+        """
+        out: dict[str, dict] = {}
+        for t in tickers:
+            try:
+                h = yf.Ticker(t).history(period="2d", interval="1m", prepost=True)
+            except Exception:
+                continue
+            if h is None or h.empty:
+                continue
+            try:
+                idx = h.index.tz_convert(_ET)
+            except (AttributeError, TypeError):
+                continue
+
+            session = idx[-1].date()
+            # Everything stamped on the final calendar day before 09:30 ET is the
+            # pre-market session. yfinance returns 04:00-19:59 ET when prepost=True.
+            mask = (idx.date == session) & (
+                (idx.hour * 60 + idx.minute) < (_REGULAR_OPEN_MINUTES)
+            )
+            pre = h[mask]
+            if pre.empty:
+                continue
+            out[t] = {
+                "price": float(pre["Close"].iloc[-1]),
+                "volume": float(pre["Volume"].sum()),
+                "session": session,
+            }
+        return out
 
     def market_caps(self, tickers: list[str]) -> dict[str, float | None]:
         """Bulk market cap via `fast_info` — much lighter than the full `.info` payload.
@@ -274,6 +333,16 @@ def _timing(raw, when: pd.Timestamp | None) -> str | None:
     if mins <= 9 * 60 + 30:  # at or before the open
         return "BMO"
     return None  # genuinely intraday / unknown
+
+
+def _last_date(df: pd.DataFrame) -> date | None:
+    """The last session present in a frame, as a plain date."""
+    if df is None or df.empty:
+        return None
+    try:
+        return pd.Timestamp(df.index[-1]).tz_localize(None).date()
+    except (TypeError, AttributeError):
+        return pd.Timestamp(df.index[-1]).date()
 
 
 def _clip(df: pd.DataFrame, start: date, end: date) -> pd.DataFrame:

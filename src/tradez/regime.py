@@ -23,7 +23,10 @@ from .indicators import sma
 #: regime-agnostic ("it doesn't matter what kind of market you are in; you just focus on
 #: the stock"), which is what gives the bear market a setup too. Both the runner and the
 #: renderer read this, so the two can never disagree about what an override applies to.
-GATED_SETUPS = ("breakout", "ep")
+#: `ep_pending` is included: a name reporting after tonight's close is still a prospective
+#: LONG, so surfacing it during a RED regime is the same act the gate exists to stop —
+#: even though its gap does not exist yet.
+GATED_SETUPS = ("breakout", "ep", "ep_pending")
 
 
 @dataclass
@@ -91,9 +94,13 @@ def assess(bars: pd.DataFrame, cfg: dict, asof: date | None = None) -> Regime:
                   "no NEW longs, no adds, come off margin (§5.4)")
 
 
-def fetch_and_assess(provider, cfg: dict, asof: date, lookback_days: int = 200) -> Regime:
-    from datetime import timedelta
-
-    idx = cfg["regime"]["index"]
-    bars = provider.daily_bars([idx], asof - timedelta(days=lookback_days), asof)
-    return assess(bars.get(idx), cfg, asof)
+# `fetch_and_assess(provider, cfg, asof)` used to live here and is deliberately gone.
+#
+# It fetched the index through the ordinary bar cache, which meant the §1 gate — the
+# master switch — could silently be days old. On 2026-08-04 it reported a regime computed
+# from 2026-07-31 bars, printed a confident banner, and that stamp in the JSON was the only
+# trace anywhere that the whole run was stale (TRAD-1).
+#
+# Callers now pass a frame from `cli._reference_frame`, which is fetched WITHOUT the cache
+# and does double duty as the trading calendar. Reinstating a cache-backed convenience
+# wrapper here would quietly restore the bug.

@@ -30,21 +30,42 @@ pre-market run stops being viable.
 
 ### Why `bars_meta.json` exists separately from the bars
 
-A cached frame's own index cannot distinguish *"no bars exist for that day"* (a holiday)
-from *"that day was never fetched"*. Both look like a missing row. So coverage is tracked
-as the range actually **requested**, not the range present (`cache.py:82-88`).
+A cached frame's own index cannot distinguish *"no bars exist for that day"* (a holiday,
+or an `end` that falls before today's close) from *"that day was never fetched"*. Both
+look like a missing row. So coverage is tracked as a date range of its own rather than
+inferred from the frame.
 
 Without it, a replay run with a later `--asof` silently receives an earlier, narrower
 frame — bars missing from the end, which is exactly where every screen looks. That
 corrupts a backtest while looking like it worked.
 
-Two consequences to preserve:
+**The range recorded is what the fetch DELIVERED, not simply what it asked for.** That
+distinction is the whole of TRAD-1. Coverage used to store the request unconditionally, so
+a throttled fetch that came back two sessions short was filed as full coverage through the
+requested date. `bars_fresh` then returned a hit for twelve hours, and every screen scored
+stale bars while the report header displayed today's date — 5,199 of 5,651 tickers, for
+two days, with no symptom anywhere except `regime.asof` buried in the JSON.
+
+`record_coverage` therefore takes both what arrived and what *should* have arrived:
+
+```python
+claim_end = end
+if actual_end is not None and expected_end is not None and actual_end < expected_end:
+    claim_end = min(end, actual_end)      # short fetch — claim only what came back
+```
+
+The request is still honoured in the normal case, and it has to be: asking for
+`end=today` before the close legitimately returns yesterday's last bar, and recording only
+the last bar there would refetch the entire universe on every run. `expected_end` — the
+last real session, from `tradez.sessions` — is what separates the two.
+
+Three consequences to preserve:
 
 - **Writes merge, never overwrite** (`cache.py:47-64`). Coverage is a union, so a narrower
   refetch that overwrote the file would leave the meta claiming the wider range.
-- **Disjoint ranges are not unioned** (`cache.py:94-100`). Unioning them would claim
-  coverage of the gap between, and a screen would then read a frame with a hole while the
-  cache reported a hit.
+- **Disjoint ranges are not unioned.** Unioning them would claim coverage of the gap
+  between, and a screen would then read a frame with a hole while the cache reported a hit.
+- **A short fetch must not be laundered into a hit.** Above.
 
 ---
 
@@ -65,6 +86,18 @@ return cov["start"] <= start.isoformat() and cov["end"] >= end.isoformat()
 `max_age_hours` defaults to 12 and no caller overrides it, so consecutive same-day runs
 reuse bars and the next day refetches. This is why the first `eod` of the day takes ~2
 minutes and a re-run takes seconds.
+
+**Twelve hours is long enough to matter.** A cache that goes stale at 07:38 is still being
+served at 19:00, which is why TRAD-1 spanned two runs rather than one. Two guards now sit
+on top of the age check: coverage records only what arrived (above), and every screening
+run compares the *modal* last-bar date across the universe against the last real session,
+forces one refetch of the names behind, and **exits non-zero rather than screening** if
+they are still short. `--refresh-bars` bypasses the cache read entirely for the case where
+it is already poisoned.
+
+The mode is deliberate — not the max, not the min. Individual names are legitimately
+short (halted, delisted, freshly listed) and a handful of those must not look like a stale
+feed; equally, one current name must not vouch for a stale universe.
 
 ### `slow/` — never expires
 

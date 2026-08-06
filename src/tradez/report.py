@@ -15,7 +15,18 @@ _TITLES = {
     "ep": "Episodic Pivots (§3)",
     "parabolic_short": "Parabolic Shorts (§4)",
     "parabolic_long": "Parabolic Longs (§4.5)",
+    "ep_pending": "Reporting after tonight's close — dossier queue (§3.3)",
 }
+
+_PENDING_NOTE = (
+    "> **These have not reported yet.** No gap exists, no reaction volume exists, and no "
+    "share estimate is shown — every one of those is unknowable until tomorrow's open. "
+    "They are ranked on what IS knowable tonight: neglect, market cap, float, short "
+    "interest and institutional ownership (§3.2).\n"
+    "> \n"
+    "> This is the `/ep-dossier` queue. Whether any of them becomes a candidate is decided "
+    "by tomorrow's **pre-market** run, which is the first moment the gap can be measured.\n"
+)
 
 _EXIT_RULE = (
     "**Exit rule for all longs (§2.4)** — one rule, not per-ticker: sell 1/3–1/2 into "
@@ -85,7 +96,10 @@ def render(
         cap = cfg["report"]["max_per_setup"]
         shown = cands[:cap]
         mark = " — ⚠️ RESEARCH ONLY" if regime_override and setup in GATED_SETUPS else ""
-        L.append(f"\n---\n\n## {title} — {len(cands)} candidate(s){mark}\n")
+        noun = "name(s)" if setup == "ep_pending" else "candidate(s)"
+        L.append(f"\n---\n\n## {title} — {len(cands)} {noun}{mark}\n")
+        if setup == "ep_pending":
+            L.append(_PENDING_NOTE)
         if len(cands) > cap:
             L.append(f"<sub>showing top {cap} by score; all {len(cands)} are in the JSON log</sub>\n")
         for c in shown:

@@ -63,6 +63,61 @@ class TestCoverage:
         assert cache.bars_fresh("AAA", date(2024, 5, 2), date(2024, 5, 30))
 
 
+class TestCoverageIsNotAWish:
+    """TRAD-1. Coverage used to record the range REQUESTED, unconditionally.
+
+    A fetch that came back two sessions short was therefore filed as full coverage
+    through the requested date. `bars_fresh` then reported a hit for twelve hours, and
+    every screen scored stale bars while the report header displayed today's date. In the
+    field this hit 5,199 of 5,651 tickers and cost a +29% episodic pivot.
+    """
+
+    def test_short_fetch_does_not_claim_the_requested_range(self):
+        cache.write_bars("AAA", mk("2024-01-01", 20))  # ends 2024-01-26
+        cache.record_coverage(
+            "AAA", date(2024, 1, 1), date(2024, 3, 1),
+            actual_end=date(2024, 1, 26), expected_end=date(2024, 3, 1),
+        )
+        # The request must NOT be honoured — the data never arrived.
+        assert not cache.bars_fresh("AAA", date(2024, 1, 1), date(2024, 3, 1))
+        assert cache.bars_fresh("AAA", date(2024, 1, 1), date(2024, 1, 26))
+
+    def test_full_fetch_still_claims_the_requested_range(self):
+        """The request IS right when the data reached the last real session.
+
+        Requesting `end=today` before the close legitimately returns yesterday's last bar.
+        Recording only the last bar there would force a refetch of the entire universe on
+        every single run.
+        """
+        cache.write_bars("AAA", mk("2024-01-01", 20))  # ends 2024-01-26
+        cache.record_coverage(
+            "AAA", date(2024, 1, 1), date(2024, 1, 29),
+            actual_end=date(2024, 1, 26), expected_end=date(2024, 1, 26),
+        )
+        assert cache.bars_fresh("AAA", date(2024, 1, 1), date(2024, 1, 29))
+
+    def test_legacy_callers_without_actual_end_are_unchanged(self):
+        cache.write_bars("AAA", mk("2024-01-01", 20))
+        cache.record_coverage("AAA", date(2024, 1, 1), date(2024, 3, 1))
+        assert cache.bars_fresh("AAA", date(2024, 1, 1), date(2024, 3, 1))
+
+    def test_the_exact_field_sequence(self):
+        """Two runs, the second short — the second must not inherit the first's claim."""
+        cache.write_bars("AAA", mk("2024-01-01", 30))
+        cache.record_coverage(
+            "AAA", date(2024, 1, 1), date(2024, 2, 9),
+            actual_end=date(2024, 2, 9), expected_end=date(2024, 2, 9),
+        )
+        assert cache.bars_fresh("AAA", date(2024, 1, 1), date(2024, 2, 9))
+
+        # Next session: requested one day further, feed came back short.
+        cache.record_coverage(
+            "AAA", date(2024, 1, 1), date(2024, 2, 12),
+            actual_end=date(2024, 2, 9), expected_end=date(2024, 2, 12),
+        )
+        assert not cache.bars_fresh("AAA", date(2024, 1, 1), date(2024, 2, 12))
+
+
 class TestMergeOnWrite:
     def test_narrower_write_does_not_truncate(self):
         """Bug #2: the exact sequence that broke the LAES day-count test."""

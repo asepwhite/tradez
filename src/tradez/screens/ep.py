@@ -11,9 +11,12 @@ Two structural facts drive the design:
   * The universe is "stocks that reported earnings last night / this morning" (§3.3).
     That is 50-400 names in earnings season, NOT 6,000 — which is the difference between
     feasible and impossible against a rate-limited free API.
-  * The BMO/AMC split from the earnings calendar maps onto the two-window schedule:
-    after-close reporters are known the previous evening and get researched then;
-    before-open reporters are the only ones needing morning work.
+  * The window that matters is WHEN THE GAP IS OBSERVABLE, which is not the same as when
+    the catalyst is known. An after-close release is known the previous evening — but it
+    has not gapped yet, and the gap is the hard criterion. So the evening run surfaces
+    tonight's reporters as a dossier queue with the gap unscored, and the morning run
+    screens the previous session's after-close reporters alongside this morning's
+    before-open ones. Conflating "known" with "measurable" is what missed PLTR (TRAD-1).
 
 Calibration warning worth keeping in view: Bonde had TWO qualifying names in an entire
 earnings season, while "people find 5 EPs in a day or 10 EPs in a day... their criteria
@@ -36,6 +39,7 @@ from ..sizing import estimate
 # Pre-market session opens at 04:00 ET; the regular open is 09:30.
 _PREMARKET_OPEN = time(4, 0)
 _REGULAR_OPEN = time(9, 30)
+_ET = "America/New_York"
 
 
 def scale_volume_threshold(base_mult: float, now_et: datetime | None) -> tuple[float, str]:
@@ -108,43 +112,96 @@ def screen_one(
     gap_pct: float | None = None,
     volume_mult: float | None = None,
     now_et: datetime | None = None,
+    require_gap: bool = True,
+    setup: str = "ep",
+    basis: str | None = None,
 ) -> Candidate | None:
+    """Score one name against §3.
+
+    `require_gap=False` is the EOD "pending catalyst" mode. A company reporting after
+    tonight's close CANNOT have gapped yet, so gating on the gap rejects every one of them
+    — which is why the EOD run had never emitted a single EP candidate in its life
+    (TRAD-1). In that mode the gap and volume criteria become unscored rather than failed,
+    exactly as design rule 5 requires of any field that could not be evaluated, and the
+    name is surfaced as a dossier target for the evening instead of a candidate.
+    """
     e = cfg["ep"]
     a = Assessment()
     unscored: list[str] = []
 
-    # ---- 1. The gap (HARD) ----------------------------------------------------
-    if gap_pct is None and df is not None and len(df) >= 2:
+    # Reading gap or volume off the last daily bar is only meaningful when that bar IS the
+    # session being screened — an EOD run, or a replay of a settled day. On a LIVE
+    # pre-market run the last bar is the PREVIOUS session, so the fallback silently
+    # computes yesterday's gap and yesterday's volume ratio and then gates on them. That
+    # is the whole of TRAD-1, and it survives in the volume half unless the fallback is
+    # switched off explicitly: a caller that supplied pre-market quotes has already told
+    # us the session has not settled.
+    bar_fallback_ok = basis != "premarket"
+
+    # ---- 1. The gap (HARD, unless the catalyst has not landed yet) ------------
+    if gap_pct is None and require_gap and bar_fallback_ok and df is not None and len(df) >= 2:
         prev = float(df["Close"].iloc[-2])
         gap_pct = (float(df["Open"].iloc[-1]) / prev - 1.0) if prev > 0 else None
     a.add(Criterion(
         "gap_pct", gap_pct is not None and gap_pct >= e["min_gap_pct"], "Gap up",
-        value=gap_pct, threshold=e["min_gap_pct"], unit="pct", hard=True,
+        value=gap_pct, threshold=e["min_gap_pct"], unit="pct", hard=require_gap,
+        weight=0.0 if not require_gap else 1.0, not_applicable=not require_gap,
+        detail="" if require_gap else "reports after tonight's close",
     ))
 
-    # ---- 2. Volume, time-scaled (HARD) ---------------------------------------
+    # ---- 2. Volume, time-scaled (HARD, same exception) ------------------------
     need_mult, scale_note = scale_volume_threshold(e["min_volume_mult"], now_et)
-    if volume_mult is None and df is not None and len(df) > 50:
+    if (volume_mult is None and require_gap and bar_fallback_ok
+            and df is not None and len(df) > 50):
         adv = float(df["Volume"].iloc[-51:-1].mean())
         volume_mult = float(df["Volume"].iloc[-1]) / adv if adv > 0 else None
+    #
+    # Volume that could not be MEASURED cannot be a hard gate. Free pre-market data
+    # carries prices but no volume (see the limitations table), so during a live 07:30 run
+    # `volume_mult` is None for everything. Failing the gate on that would mean the live
+    # pre-market screen never emits a candidate under any circumstances, while looking
+    # exactly like a clean "no candidates today" — the same silent-empty failure as
+    # TRAD-1, one layer down. Design rule 5: unscored, never a failed test.
+    vol_unknown = volume_mult is None
     a.add(Criterion(
         "volume_mult", volume_mult is not None and volume_mult >= need_mult,
-        "Volume vs ADV", value=volume_mult, threshold=need_mult, unit="ratio", hard=True,
-        detail=scale_note + " — floor only; the ideal is scored separately",
+        "Volume vs ADV", value=volume_mult, threshold=need_mult, unit="ratio",
+        hard=require_gap and not vol_unknown,
+        weight=0.0 if (not require_gap or vol_unknown) else 1.0,
+        not_applicable=not require_gap or vol_unknown,
+        detail=(scale_note + " — floor only; the ideal is scored separately")
+        if require_gap and not vol_unknown else
+        ("reports after tonight's close" if not require_gap
+         else "no pre-market volume on free data — verify at the open"),
     ))
+    if not require_gap:
+        unscored.append("gap_pct (reports after tonight's close — no gap exists yet)")
+        unscored.append("volume_mult (reports after tonight's close)")
+    elif vol_unknown:
+        unscored.append(
+            "volume_mult (free data publishes no pre-market volume — §3.1's ~10x ADV is "
+            "the single strongest confirmation and MUST be checked manually at the open)"
+        )
 
     # §3.1's STATED ideals (10% gap, ~10x volume) are scored, not gated — see the
     # calibration note in screener.yml. A textbook EP scores on both; Bonde's own ENPH
     # example clears the floors but not the ideals, and was still a 60% move.
+    #
+    # In pending mode both ideals carry weight 0. Scoring a name down for failing to
+    # exceed a gap it has not had yet would make the pending list rank by nothing but the
+    # absence of data, and would put its scores on a different scale from real candidates.
+    ideal_w = 2.0 if require_gap else 0.0
+    vol_ideal_w = 0.0 if vol_unknown else ideal_w
     a.add(Criterion(
         "gap_ideal", gap_pct is not None and gap_pct >= e["ideal_gap_pct"],
         "Gap at the §3.1 ideal", value=gap_pct, threshold=e["ideal_gap_pct"], unit="pct",
-        weight=2.0, detail="the stated bar is 10%+",
+        weight=ideal_w, not_applicable=not require_gap,
+        detail="the stated bar is 10%+",
     ))
     a.add(Criterion(
         "volume_ideal", volume_mult is not None and volume_mult >= e["ideal_volume_mult"],
         "Volume at the §3.1 ideal", value=volume_mult, threshold=e["ideal_volume_mult"],
-        unit="ratio", weight=2.0,
+        unit="ratio", weight=vol_ideal_w, not_applicable=not require_gap or vol_unknown,
         detail="the best trade their entire ADV in the first 15-30 minutes",
     ))
 
@@ -247,20 +304,43 @@ def screen_one(
         m = sma(df["Close"], n)
         if not m.isna().all():
             levels[f"ma{n}"] = round(float(m.iloc[-1]), 2)
-    levels |= estimate(price, adr, cfg).as_dict()
+    if require_gap:
+        levels |= estimate(price, adr, cfg).as_dict()
+    if basis:
+        levels["basis"] = basis
     if event:
         levels["earnings_timing"] = event.timing or "unknown"
         levels["earnings_when"] = str(event.when)
 
-    a.flag("Entry is YOUR call. §3.4 offers: ORH of the first 5-min bar, delayed entry after "
-           "the opening shakeout resolves (~1 min), or a delayed-reaction entry on a later day")
+    if require_gap:
+        a.flag("Entry is YOUR call. §3.4 offers: ORH of the first 5-min bar, delayed entry "
+               "after the opening shakeout resolves (~1 min), or a delayed-reaction entry "
+               "on a later day")
+    else:
+        # No share estimate above, deliberately: sizing off the pre-catalyst close is a
+        # number that will be wrong by the size of the gap, and printing it would invite
+        # exactly the pre-positioning §3 never asks for.
+        a.flag("⏳ HAS NOT REPORTED YET — reports after tonight's close. There is no gap, no "
+               "reaction volume and no share estimate here. This is a dossier target for "
+               "tonight (§3.3), not a candidate. Re-screened tomorrow pre-market once the "
+               "gap exists.")
+    if require_gap and vol_unknown:
+        a.flag("⚠ VOLUME UNCHECKED — free data publishes no pre-market volume, so this "
+               "name cleared the gap floor ALONE. §3.1 wants ~10x ADV and §3.2 calls the "
+               "first 15-30 minutes' volume the tell; a big gap on thin volume is the "
+               "classic fade. Confirm volume on your broker before the open — this "
+               "screen could not.")
+    if basis == "settled_bar":
+        a.flag("⚠ Gap and volume read from the SETTLED daily bar, not live pre-market data. "
+               "This is the replay path — a live 07:30 run would have seen less volume. Do "
+               "not read these numbers as what was knowable before the open.")
     if cap and cap >= e["cap_buckets"]["delayed_entry_min"]:
         a.flag("§3.4 cap above $20B — these pull back after the event and give a better "
                "delayed-reaction entry. 'I don't need to enter Apple at the open'")
     a.flag("§3.6 ideal hold is WEEKS TO MONTHS, not a day trade. Decide before entry whether "
            "you will hold across the next earnings print")
 
-    return Candidate(ticker=ticker, setup="ep", asof=asof, score=a.score, why=a.why,
+    return Candidate(ticker=ticker, setup=setup, asof=asof, score=a.score, why=a.why,
                      flags=a.flags, metrics=a.metrics, key_levels=levels,
                      unscored=sorted(set(unscored)))
 
@@ -274,6 +354,9 @@ def run(
     asof: str,
     now_et: datetime | None = None,
     quotes: dict[str, dict] | None = None,
+    require_gap: bool = True,
+    setup: str = "ep",
+    on_error=None,
 ) -> list[Candidate]:
     out = []
     quotes = quotes or {}
@@ -283,30 +366,151 @@ def run(
             c = screen_one(
                 t, df, funds.get(t), events.get(t), histories.get(t, []), cfg, asof,
                 gap_pct=q.get("gap_pct"), volume_mult=q.get("volume_mult"), now_et=now_et,
+                require_gap=require_gap, setup=setup, basis=q.get("basis"),
             )
-        except Exception:
+        except Exception as exc:
+            # Never silent. A blanket `except: continue` here is how a systematic screen
+            # failure looks identical to "no candidates today" — and "no candidates today"
+            # is the EXPECTED output of this screen most days, so nobody would ever
+            # question it. Report the name and the error class; keep going.
+            if on_error is not None:
+                on_error(t, exc)
             continue
         if c:
             out.append(c)
     return sorted(out, key=lambda c: c.score, reverse=True)
 
 
-def earnings_universe(
-    events: list[EarningsEvent], asof: date, window: str = "both"
-) -> list[EarningsEvent]:
-    """Split the calendar by BMO/AMC — the basis of the two-window schedule (§3.3).
+def event_session(event: EarningsEvent) -> date | None:
+    """The ET calendar date an event was released on.
 
-    `window="amc"` selects names that reported after yesterday's close: known the
-    previous evening, so they get researched during the EOD run.
-    `window="bmo"` selects this morning's reporters — the only set needing morning work.
+    Must be ET, not UTC. A release stamped 00:00 UTC is 19:00-20:00 ET the PREVIOUS day —
+    the exact case `test_late_evening_release_is_still_amc` pins for timing. Taking the
+    UTC date there would file an after-close report under the following session and the
+    window filter would look right while selecting the wrong day.
+    """
+    when = event.when
+    if when is None:
+        return None
+    try:
+        ts = pd.Timestamp(when)
+        ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts
+        return ts.tz_convert(_ET).date()
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def earnings_universe(
+    events: list[EarningsEvent],
+    asof: date,
+    window: str = "both",
+    prev_session: date | None = None,
+) -> list[EarningsEvent]:
+    """Select the reporters whose gap is observable at a given point in the schedule.
+
+    The BMO/AMC column alone is not the split (§3.3) — the split is *when the gap can be
+    measured*, and for an after-close reporter that is the NEXT morning. Filtering on
+    timing without also filtering on the session is what let PLTR through: it reported AMC
+    on 2026-08-03, gapped +15.5% on 2026-08-04, and the 2026-08-04 pre-market run was
+    looking only at that morning's BMO names (TRAD-1).
+
+    `window="premarket"` — everything whose gap opens THIS morning: the previous session's
+      after-close reporters, plus today's before-open reporters. This is the only moment
+      an EP is both real and still tradeable.
+    `window="pending"` — tonight's after-close reporters, seen by the EOD run. Their gap
+      does not exist yet; they are dossier targets for the evening, screened with the gap
+      criteria unscored rather than failed.
+
+    Unknown-timing names ride with the after-close set in both windows. Yahoo only
+    publishes BMO/AMC for UPCOMING earnings, so a replay sees unknown timing for
+    everything; dropping them would empty the screen while looking like a clean result.
+    Recall-favouring — better read and discarded than never surfaced.
     """
     if window == "both":
         return events
-    want = "AMC" if window == "amc" else "BMO"
-    # Names with UNKNOWN timing are included in the EOD ("amc") window rather than
-    # dropped. Yahoo only publishes BMO/AMC for upcoming earnings, so a replay run sees
-    # unknown timing for everything; silently dropping those would empty the screen while
-    # looking like a clean result. Recall-favouring: better seen at EOD than never.
-    if window == "amc":
-        return [e for e in events if (e.timing or "").upper() in (want, "")]
-    return [e for e in events if (e.timing or "").upper() == want]
+
+    def timing_of(e: EarningsEvent) -> str:
+        return (e.timing or "").upper()
+
+    if window == "pending":
+        return [
+            e for e in events
+            if event_session(e) == asof and timing_of(e) in ("AMC", "")
+        ]
+
+    if window == "premarket":
+        out = []
+        for e in events:
+            sess, tim = event_session(e), timing_of(e)
+            if prev_session is not None and sess == prev_session and tim in ("AMC", ""):
+                out.append(e)
+            elif sess == asof and tim == "BMO":
+                out.append(e)
+        return out
+
+    raise ValueError(f"unknown earnings window: {window!r}")
+
+
+def _frame_last_date(df: pd.DataFrame) -> date | None:
+    if df is None or df.empty:
+        return None
+    try:
+        return pd.Timestamp(df.index[-1]).tz_localize(None).date()
+    except (TypeError, AttributeError):
+        return pd.Timestamp(df.index[-1]).date()
+
+
+def quotes_from_premarket(
+    bars: dict[str, pd.DataFrame],
+    premarket: dict[str, dict],
+    adv_lookback: int = 50,
+) -> dict[str, dict]:
+    """Turn raw pre-market observations into the gap and volume multiple the screen wants.
+
+    Pure arithmetic over `(bars, premarket)`, per design rule 3 — the provider reports the
+    last pre-market print and the cumulative pre-market volume, and the previous close and
+    ADV come from the bars we already hold.
+
+    Note the volume multiple is deliberately raw: pre-market volume measured against a
+    full-day ADV is a small number at 07:30 by construction. `scale_volume_threshold`
+    handles that by scaling the GATE, not by inflating the observation, so the report can
+    honestly say "3.1x ADV as of 07:30, still building".
+    """
+    out: dict[str, dict] = {}
+    for t, q in premarket.items():
+        df = bars.get(t)
+        if df is None or df.empty:
+            continue
+
+        # The print must be NEWER than every settled bar we hold. Run this before 04:00 ET
+        # and the most recent minute bar yfinance has is yesterday's after-hours, so the
+        # "pre-market session" extracted from it is yesterday's — which would produce a
+        # gap of yesterday's pre-market against yesterday's close and report it as this
+        # morning's. Using stale data as though it were current is the whole of TRAD-1;
+        # refusing is the only safe answer.
+        last_bar = _frame_last_date(df)
+        sess = q.get("session")
+        if sess is not None and last_bar is not None and sess <= last_bar:
+            continue
+
+        prev_close = float(df["Close"].iloc[-1])
+        price, vol = q.get("price"), q.get("volume")
+        if not prev_close or price is None:
+            continue
+        adv = (
+            float(df["Volume"].iloc[-adv_lookback:].mean())
+            if len(df) >= adv_lookback else None
+        )
+        # A pre-market volume of exactly zero is the feed declining to report, NOT a
+        # genuine observation. Yahoo streams pre-market PRICES live but leaves every
+        # minute bar's volume at 0 until the session closes, so a name gapping +8% on
+        # heavy pre-market trade reads as 0.0x ADV. Passing that through as a real number
+        # would fail the volume gate on every live candidate — the screen would look like
+        # it ran and always find nothing. None means unscored, and unscored is honest.
+        observed = vol if vol else None
+        out[t] = {
+            "gap_pct": price / prev_close - 1.0,
+            "volume_mult": (observed / adv) if (adv and observed is not None) else None,
+            "basis": "premarket",
+        }
+    return out

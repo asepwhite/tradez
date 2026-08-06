@@ -38,7 +38,7 @@ Verify:
 
 ```bash
 uv run tradez --help
-uv run pytest                   # 50 offline tests, ~1s
+uv run pytest                   # 125 offline tests, ~1s
 ```
 
 That's the whole install. Data comes from yfinance (free, no API key).
@@ -249,7 +249,7 @@ note at the bottom of this file.
 ## Tests
 
 ```bash
-uv run pytest               # 50 offline tests, no network, ~1s
+uv run pytest               # 125 offline tests, no network, ~1s
 uv run pytest -m archive    # 16 network tests against the real chart examples
 ```
 
